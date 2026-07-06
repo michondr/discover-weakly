@@ -1,0 +1,17 @@
+services:
+  dw-sync:
+    build: .
+    image: spotify-discover-weekly-sync
+    container_name: dw-sync
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      # Optional: expose the health endpoint on the host for manual checks.
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "/app/sync", "--healthcheck"]
+      interval: 60s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
