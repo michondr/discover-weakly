@@ -1,0 +1,336 @@
+:root {
+  --bg: #0a0a0a;
+  --bg-elev: #181818;
+  --bg-elev-2: #242424;
+  --green: #1db954;
+  --green-bright: #1ed760;
+  --text: #ffffff;
+  --text-dim: #b3b3b3;
+  --text-faint: #6a6a6a;
+  --card-h: 72px;
+  --controls-h: 84px;
+  --radius: 12px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, "Montserrat", sans-serif;
+  overscroll-behavior: none;
+}
+
+.hidden { display: none !important; }
+.muted { color: var(--text-faint); }
+
+/* ---------- Login ---------- */
+.login {
+  position: fixed; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px;
+  background: radial-gradient(120% 80% at 50% 0%, #14351f 0%, var(--bg) 60%);
+}
+.login-card { text-align: center; max-width: 360px; }
+.brand { font-size: 40px; font-weight: 800; letter-spacing: -1px; margin: 0; }
+.tagline { color: var(--green-bright); font-size: 15px; margin: 4px 0 0; font-style: italic; }
+.login-blurb { color: var(--text-dim); margin: 28px 0 32px; line-height: 1.5; }
+.btn-spotify {
+  display: inline-block; background: var(--green); color: #000;
+  font-weight: 700; padding: 15px 40px; border-radius: 999px;
+  text-decoration: none; font-size: 16px; transition: transform .08s, background .15s;
+}
+.btn-spotify:active { transform: scale(.97); background: var(--green-bright); }
+
+/* ---------- App shell ---------- */
+.app { display: flex; flex-direction: column; height: 100%; }
+
+.app-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: calc(18px + var(--safe-top)) 18px 10px; flex: none;
+  transition: max-height .25s ease, opacity .2s ease, padding .25s ease;
+  max-height: calc(90px + var(--safe-top)); overflow: hidden;
+}
+.app.scrolled .app-header { max-height: 0; opacity: 0; padding-top: 0; padding-bottom: 0; }
+
+/* Fixed settings button — always tappable, never collapses with the header,
+   and pushed below the Android status bar in standalone mode. */
+.settings-fab {
+  position: fixed; z-index: 45;
+  top: calc(12px + var(--safe-top)); right: 12px;
+  width: 42px; height: 42px; border-radius: 50%; border: none; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text); background: rgba(20, 20, 20, .72);
+  backdrop-filter: blur(8px); box-shadow: 0 4px 14px -6px #000;
+}
+.settings-fab:active { background: var(--bg-elev-2); }
+.app-header-titles { display: flex; flex-direction: column; }
+.brand-sm { font-size: 26px; font-weight: 800; letter-spacing: -.5px; margin: 0; }
+.tagline-sm { color: var(--green-bright); font-size: 12px; font-style: italic; }
+
+.icon-btn {
+  background: none; border: none; color: var(--text); padding: 6px;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  font-size: 20px; border-radius: 50%;
+}
+.icon-btn:active { background: var(--bg-elev-2); }
+
+.week-label {
+  flex: none; padding: 6px 18px 12px;
+  font-size: 22px; font-weight: 800; letter-spacing: -.4px;
+  display: flex; align-items: baseline; gap: 8px;
+}
+.app.scrolled .week-label { padding-top: 12px; box-shadow: 0 6px 16px -12px #000; }
+.week-liked-count { font-size: 13px; font-weight: 700; color: var(--text-faint); }
+
+/* ---------- Weeks pager ---------- */
+.weeks {
+  flex: 1; display: flex; overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; scroll-behavior: smooth;
+  transition: transform .4s ease;
+  transform-origin: center center;
+}
+.weeks::-webkit-scrollbar { display: none; }
+.weeks { scrollbar-width: none; }
+
+.week {
+  flex: 0 0 100%; height: 100%;
+  overflow-y: auto; overflow-x: hidden;
+  scroll-snap-align: center;
+  padding: 0 14px calc(var(--controls-h) + var(--safe-bottom) + 24px);
+  -webkit-overflow-scrolling: touch;
+}
+.week::-webkit-scrollbar { display: none; }
+.week { scrollbar-width: none; }
+
+/* ---------- Song card ---------- */
+.card {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--bg-elev); border-radius: var(--radius);
+  padding: 8px; margin: 10px 0; min-height: var(--card-h);
+  border: 2px solid transparent;
+  transition: border-color .15s, background .15s, transform .12s, opacity .2s, filter .2s;
+}
+.card:active { transform: scale(.985); }
+.card.selected { background: var(--bg-elev-2); border-color: #3a3a3a; }
+.card.playing { border-color: var(--green); box-shadow: 0 0 0 1px var(--green), 0 0 18px -6px var(--green); }
+
+.card-cover {
+  width: 56px; height: 56px; border-radius: 8px; flex: none;
+  object-fit: cover; background: var(--bg-elev-2);
+}
+.card-cover-fallback {
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-faint); font-size: 22px;
+}
+.card-meta { min-width: 0; flex: 1; }
+.card-title {
+  font-size: 15px; font-weight: 600; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.card.playing .card-title { color: var(--green-bright); }
+.card-artist {
+  font-size: 13px; color: var(--text-dim); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; margin-top: 2px;
+}
+.card-dur { font-size: 12px; color: var(--text-faint); flex: none; padding-right: 6px; }
+
+/* Like / library button — a green circle with a checkmark when the song is in
+   the user's library, a faint outline with a plus when it isn't. */
+.like-btn {
+  flex: none; width: 30px; height: 30px; border-radius: 50%;
+  border: 1.5px solid #3a3a3a; background: transparent; color: var(--text-faint);
+  display: flex; align-items: center; justify-content: center;
+  padding: 0; cursor: pointer; margin-left: 4px; margin-right: 2px;
+  transition: background .15s, color .15s, border-color .15s, transform .1s;
+}
+.like-btn:active { transform: scale(.9); }
+.like-btn.liked { background: var(--green); border-color: var(--green); color: #000; }
+
+/* ---------- Snake mode ---------- */
+.weeks.snake-mode { scroll-snap-type: none; }
+.app.snake .week { overflow: visible; }
+.app.snake .card { opacity: .35; filter: brightness(.5); border-radius: 8px; }
+.app.snake .card.trail { opacity: .9; filter: brightness(.9); border-color: var(--green); }
+.app.snake .card.playing {
+  opacity: 1; filter: none;
+  border-color: var(--green-bright);
+  box-shadow: 0 0 0 2px var(--green-bright), 0 0 26px -4px var(--green-bright);
+}
+.snake-hud {
+  position: fixed; top: 14px; left: 14px; z-index: 40;
+  background: rgba(0,0,0,.7); border: 1px solid var(--green);
+  color: var(--green-bright); font-weight: 800; font-size: 18px;
+  padding: 6px 14px; border-radius: 999px; backdrop-filter: blur(6px);
+}
+
+/* ---------- Empty ---------- */
+.empty {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; text-align: center; padding: 24px;
+  gap: 6px;
+}
+
+/* ---------- Bottom controls ---------- */
+.controls {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  height: calc(var(--controls-h) + var(--safe-bottom));
+  padding: 0 16px calc(var(--safe-bottom)) ;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: linear-gradient(0deg, var(--bg) 55%, transparent);
+}
+
+/* Center cluster: prev · joystick · next */
+.player-cluster { display: flex; align-items: center; gap: 10px; flex: none; }
+.skip-btn {
+  width: 44px; height: 44px; border-radius: 50%; border: 2px solid #3a3a3a;
+  background: var(--bg-elev); color: var(--text); cursor: pointer; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  transition: background .15s, transform .1s;
+}
+.skip-btn:active { background: var(--bg-elev-2); transform: scale(.94); }
+
+/* Joystick */
+.joystick-wrap { position: relative; width: 60px; height: 60px; flex: none; }
+.joy-hint {
+  position: absolute; color: var(--text-faint); font-size: 11px;
+  left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0;
+  transition: opacity .2s, color .2s; pointer-events: none;
+}
+.joystick-wrap.armed .joy-hint { opacity: 1; }
+.joy-hint.up { transform: translate(-50%, -34px); }
+.joy-hint.down { transform: translate(-50%, 22px); }
+.joy-hint.left { transform: translate(-34px, -50%); }
+.joy-hint.right { transform: translate(22px, -50%); }
+.joystick-wrap.armed .joy-hint.active { color: var(--green-bright); }
+
+.joystick {
+  position: absolute; left: 0; top: 0; width: 60px; height: 60px;
+  border-radius: 50%; border: none; cursor: pointer;
+  background: var(--green); color: #000;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 6px 18px -6px var(--green);
+  touch-action: none; transition: background .15s;
+  will-change: transform;
+}
+.joystick:active { background: var(--green-bright); }
+.joy-icon { width: 26px; height: 26px; display: block; }
+
+/* Device selector (mirrors the loop button on the right) */
+.device { position: relative; flex: none; }
+.device-btn {
+  width: 60px; height: 60px; border-radius: 50%; border: 2px solid #3a3a3a;
+  background: var(--bg-elev); color: var(--text); cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.device-btn:active { background: var(--bg-elev-2); }
+.device-btn.active-device { color: var(--green-bright); border-color: var(--green); }
+.device-list {
+  position: absolute; left: 0; bottom: 68px;
+  width: max-content; max-width: calc(100vw - 8px);
+  background: var(--bg-elev-2); border-radius: 10px; overflow: hidden;
+  box-shadow: 0 12px 30px -8px #000; max-height: 50vh; overflow-y: auto;
+}
+.device-item {
+  padding: 13px 14px; font-size: 14px; cursor: pointer;
+  display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #000;
+}
+.device-item:active { background: #333; }
+.device-item.selected { color: var(--green-bright); }
+.device-item .dtype { color: var(--text-faint); font-size: 12px; margin-left: auto; }
+
+/* Loop mode (expands upward) */
+.loop { position: relative; flex: none; }
+.loop-btn {
+  width: 60px; height: 60px; border-radius: 50%; border: 2px solid #3a3a3a;
+  background: var(--bg-elev); color: var(--text); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; font-size: 24px;
+}
+.loop-btn:active { background: var(--bg-elev-2); }
+.loop-list {
+  position: absolute; right: 0; bottom: 68px;
+  width: max-content; max-width: calc(100vw - 8px);
+  background: var(--bg-elev-2); border-radius: 12px; overflow: hidden;
+  box-shadow: 0 12px 30px -8px #000;
+}
+.loop-item {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px; cursor: pointer; border-bottom: 1px solid #000;
+  white-space: nowrap;
+}
+.loop-item:active { background: #333; }
+.loop-item.selected { background: #10371f; }
+.loop-item .loop-text { flex: 1; text-align: left; min-width: 0; }
+.loop-item .loop-title { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.loop-item.selected .loop-title { color: var(--green-bright); }
+.loop-item .loop-sub { font-size: 11.5px; color: var(--text-dim); margin-top: 2px; white-space: nowrap; }
+.loop-item .loop-ic { font-size: 22px; width: 26px; text-align: center; flex: none; }
+
+/* ---------- Settings sheet ---------- */
+.sheet {
+  position: fixed; inset: 0; z-index: 50;
+  background: rgba(0,0,0,.5); display: flex; align-items: flex-end;
+}
+.sheet-panel {
+  width: 100%; background: var(--bg-elev); border-radius: 20px 20px 0 0;
+  padding: 18px 18px calc(28px + var(--safe-bottom));
+  animation: slideUp .25s ease;
+}
+@keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.sheet-head h2 { margin: 0; font-size: 20px; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; }
+.setting-title { font-size: 15px; font-weight: 600; }
+.setting-sub { font-size: 13px; color: var(--text-dim); margin-top: 4px; line-height: 1.4; }
+
+.switch { position: relative; width: 52px; height: 30px; flex: none; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.slider {
+  position: absolute; inset: 0; background: #555; border-radius: 999px;
+  transition: background .2s; cursor: pointer;
+}
+.slider::before {
+  content: ""; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px;
+  background: #fff; border-radius: 50%; transition: transform .2s;
+}
+.switch input:checked + .slider { background: var(--green); }
+.switch input:checked + .slider::before { transform: translateX(22px); }
+
+.btn-outline {
+  width: 100%; margin-top: 8px; padding: 13px; border-radius: 999px;
+  background: transparent; color: var(--text); border: 1px solid #555;
+  font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.btn-outline:active { background: var(--bg-elev-2); }
+.sync-status { font-size: 13px; color: var(--text-dim); text-align: center; min-height: 18px; margin-top: 10px; }
+.setting-account {
+  margin-top: 22px; padding-top: 18px; border-top: 1px solid #2a2a2a;
+  font-size: 14px; color: var(--text-dim); display: flex; align-items: center; gap: 8px;
+}
+.setting-account strong { color: var(--text); }
+.btn-text { background: none; border: none; color: var(--green-bright); font-size: 14px; cursor: pointer; margin-left: auto; }
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed; left: 50%; bottom: calc(var(--controls-h) + 20px + var(--safe-bottom));
+  transform: translateX(-50%); z-index: 60;
+  background: var(--bg-elev-2); color: var(--text); padding: 12px 18px;
+  border-radius: 10px; font-size: 14px; box-shadow: 0 10px 30px -8px #000;
+  max-width: 88%; text-align: center;
+}
+
+/* ---------- Error flash banner (top) ---------- */
+.flash {
+  position: fixed; left: 50%; top: calc(var(--safe-top) + 10px);
+  transform: translateX(-50%); z-index: 70;
+  background: #2a1414; color: #ffd9d9; padding: 12px 16px;
+  border: 1px solid #6b2a2a; border-radius: 10px;
+  font-size: 14px; line-height: 1.35; box-shadow: 0 10px 30px -8px #000;
+  max-width: 92%; text-align: center; cursor: pointer;
+  word-wrap: break-word; overflow-wrap: anywhere;
+}

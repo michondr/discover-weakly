@@ -2,3 +2,5 @@
 .env
 *.md
 docker-compose.yml
+.idea
+weakly-*.jpg

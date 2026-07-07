@@ -1,17 +1,62 @@
 services:
-  dw-sync:
+  app:
     build: .
-    image: spotify-discover-weekly-sync
-    container_name: dw-sync
+    image: spotify-discover-weakly
+    container_name: spotify-discover-weakly
     restart: unless-stopped
     env_file:
       - .env
-    ports:
-      # Optional: expose the health endpoint on the host for manual checks.
-      - "8080:8080"
+    environment:
+      # Talk to the postgres service over the internal network.
+      DATABASE_URL: postgres://${POSTGRES_USER:-weakly}:${POSTGRES_PASSWORD:-weakly}@db:5432/${POSTGRES_DB:-weakly}?sslmode=disable
+      LISTEN_ADDR: ":8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - proxy
+      - internal
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.discover-weakly.rule=Host(`discover-weakly.michondr.space`)"
+      - "traefik.http.routers.discover-weakly.entrypoints=websecure"
+      - "traefik.http.routers.discover-weakly.tls.certresolver=myvercelresolver"
+      - "traefik.http.services.discover-weakly.loadbalancer.server.port=8080"
     healthcheck:
       test: ["CMD", "/app/sync", "--healthcheck"]
       interval: 60s
-      timeout: 10s
+      start_interval: 2s
+      timeout: 5s
       start_period: 20s
-      retries: 3
+      retries: 5
+
+  db:
+    image: postgres:16-alpine
+    container_name: spotify-discover-weakly-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-weakly}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-weakly}
+      POSTGRES_DB: ${POSTGRES_DB:-weakly}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-weakly} -d ${POSTGRES_DB:-weakly}"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+
+volumes:
+  db-data:
+
+networks:
+  # Shared with Traefik; created outside this stack.
+  proxy:
+    external: true
+  # Private app <-> postgres link.
+  internal:
+    driver: bridge

@@ -1,6 +1,6 @@
-// Package health exposes an HTTP endpoint reporting whether the Spotify API is
+// Package health exposes an HTTP endpoint reporting whether the database is
 // reachable. Results are cached briefly so frequent Docker healthchecks don't
-// hammer the API or burn rate limit.
+// hammer it.
 package health
 
 import (
@@ -11,15 +11,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/michondr/spotify-discover-weekly-sync/internal/spotify"
+	"github.com/michondr/spotify-discover-weekly-sync/internal/store"
 )
 
-// Pinger is the subset of the Spotify client used here.
+// Pinger is the subset of the store used here.
 type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-var _ Pinger = (*spotify.Client)(nil)
+var _ Pinger = (*store.Store)(nil)
 
 // Handler serves /health with a short-lived cache.
 type Handler struct {
@@ -63,7 +63,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	err := h.check(ctx)
 	w.Header().Set("Content-Type", "application/json")
 
-	resp := map[string]any{"spotify_reachable": err == nil}
+	resp := map[string]any{"database_reachable": err == nil}
 	status := http.StatusOK
 	if err != nil {
 		resp["status"] = "unhealthy"

@@ -1,9 +1,9 @@
 # --- build stage ---
-FROM golang:1.22-alpine AS build
+FROM golang:1.23-alpine AS build
 WORKDIR /src
 
-# No external dependencies, but keep the standard layering for cacheability.
-COPY go.mod ./
+# Cache module downloads separately from the source.
+COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
@@ -16,7 +16,7 @@ RUN apk add --no-cache ca-certificates tzdata
 COPY --from=build /out/sync /app/sync
 
 ENV TZ=Europe/Prague \
-    HEALTH_ADDR=:8080
+    LISTEN_ADDR=:8080
 EXPOSE 8080
 
 # Uses the binary itself as the probe so no curl/wget is required in the image.

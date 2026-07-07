@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>discover weakly</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Error flash banner (top) -->
+  <div id="flash" class="flash hidden" role="alert"></div>
+
+  <!-- Login gate -->
+  <section id="login" class="login hidden">
+    <div class="login-card">
+      <h1 class="brand">discover weakly</h1>
+      <p class="tagline">every week, forever</p>
+      <p class="login-blurb">Go back through time and play every Discover Weekly you've ever had.</p>
+      <a class="btn-spotify" href="/auth/login">Log in with Spotify</a>
+    </div>
+  </section>
+
+  <!-- Main app -->
+  <main id="app" class="app hidden">
+    <!-- Fixed, always-reachable settings button (stays put when the header collapses
+         and clears the device status bar on Android). -->
+    <button id="settings-btn" class="settings-fab" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Zm7.4-2.6.02-.9-.02-.9 1.9-1.48a.5.5 0 0 0 .12-.64l-1.8-3.12a.5.5 0 0 0-.6-.22l-2.24.9a6.9 6.9 0 0 0-1.56-.9l-.34-2.38a.5.5 0 0 0-.5-.42h-3.6a.5.5 0 0 0-.5.42l-.34 2.38c-.56.23-1.08.53-1.56.9l-2.24-.9a.5.5 0 0 0-.6.22l-1.8 3.12a.5.5 0 0 0 .12.64l1.9 1.48-.02.9.02.9-1.9 1.48a.5.5 0 0 0-.12.64l1.8 3.12c.14.24.42.32.66.22l2.24-.9c.48.37 1 .67 1.5.9l.34 2.38c.04.24.25.42.5.42h3.6c.25 0 .46-.18.5-.42l.34-2.38c.56-.23 1.08-.53 1.56-.9l2.24.9c.24.1.52.02.66-.22l1.8-3.12a.5.5 0 0 0-.12-.64Z"/></svg>
+    </button>
+    <header id="app-header" class="app-header">
+      <div class="app-header-titles">
+        <h1 class="brand-sm">discover weakly</h1>
+        <span class="tagline-sm">every week, forever</span>
+      </div>
+    </header>
+
+    <!-- Sticky week label that stays after the big header scrolls away -->
+    <div id="week-label" class="week-label">
+      <span id="week-label-text"></span>
+      <span id="week-liked-count" class="week-liked-count"></span>
+    </div>
+
+    <!-- Horizontal pager of week columns -->
+    <div id="weeks" class="weeks"></div>
+
+    <!-- Snake HUD -->
+    <div id="snake-hud" class="snake-hud hidden">🐍 <span id="snake-score">0</span></div>
+
+    <!-- Empty state -->
+    <div id="empty" class="empty hidden">
+      <p>No Discover Weekly archived yet.</p>
+      <p class="muted">The first snapshot lands next Monday, or tap sync in settings.</p>
+    </div>
+
+    <!-- Bottom control bar: device / prev·joystick·next / loop-mode -->
+    <div id="controls" class="controls">
+      <div id="device" class="device">
+        <div id="device-list" class="device-list hidden"></div>
+        <button id="device-btn" class="device-btn" aria-label="Select device" title="No device">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 6h16v10H4zM2 18h20v2H2z"/></svg>
+        </button>
+      </div>
+
+      <div class="player-cluster">
+        <button id="prev-btn" class="skip-btn" aria-label="Previous song">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 6h2v12H6zM20 6v12L10 12z"/></svg>
+        </button>
+        <div class="joystick-wrap">
+          <div class="joy-hint up">▲</div>
+          <div class="joy-hint down">▼</div>
+          <div class="joy-hint left">◀</div>
+          <div class="joy-hint right">▶</div>
+          <button id="joystick" class="joystick" aria-label="Play / pause">
+            <span id="joy-icon" class="joy-icon"></span>
+          </button>
+        </div>
+        <button id="next-btn" class="skip-btn" aria-label="Next song">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M16 6h2v12h-2zM4 6v12l10-6z"/></svg>
+        </button>
+      </div>
+
+      <div id="loop" class="loop">
+        <div id="loop-list" class="loop-list hidden"></div>
+        <button id="loop-btn" class="loop-btn" aria-label="Loop mode"></button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Settings sheet -->
+  <div id="settings" class="sheet hidden">
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <h2>Settings</h2>
+        <button id="settings-close" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <button id="sync-now" class="btn-outline">Sync this week now</button>
+      <div id="sync-status" class="sync-status"></div>
+      <div class="setting-account">
+        Signed in as <strong id="account-name">…</strong>
+        <button id="logout" class="btn-text">Log out</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

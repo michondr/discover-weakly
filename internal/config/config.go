@@ -9,34 +9,32 @@ import (
 
 // Config holds all runtime configuration, sourced from environment variables.
 type Config struct {
-	// Spotify OAuth (refresh-token grant). Access tokens are short-lived, so we
-	// store a long-lived refresh token and mint access tokens on demand.
+	// Spotify application credentials. Users log in via OAuth in the app; their
+	// refresh tokens are stored in Postgres.
 	ClientID     string
 	ClientSecret string
-	RefreshToken string
+
+	// Postgres connection string.
+	DatabaseURL string
+
+	// OAuth callback URL. When empty it is derived from the incoming request
+	// (scheme://host/auth/callback), which works for both LAN and proxied
+	// deployments as long as the redirect URI is registered with Spotify.
+	RedirectURL string
+
+	// Secret for signing session cookies. When empty a stable secret is
+	// derived from the client secret.
+	SessionSecret string
 
 	// Behaviour.
-	Timezone           string        // IANA name, e.g. "Europe/Prague"
+	Timezone           string // IANA name, e.g. "Europe/Prague"
 	Location           *time.Location
 	CheckInterval      time.Duration // how often the sync loop runs
 	DiscoverWeeklyName string        // name of the source playlist
-	PlaylistPrefix     string        // prefix for archived playlists, e.g. "DW - "
+	DiscoverWeeklyID   string        // playlist ID of the source playlist (optional; bypasses the /me/playlists name lookup)
 
-	// Health HTTP server.
-	HealthAddr string
-
-	// SMTP / email. Email is enabled only when SMTPHost and MailTo are set.
-	SMTPHost     string
-	SMTPPort     string
-	SMTPUser     string
-	SMTPPassword string
-	MailFrom     string
-	MailTo       string
-}
-
-// EmailEnabled reports whether enough SMTP config was provided to send mail.
-func (c *Config) EmailEnabled() bool {
-	return c.SMTPHost != "" && c.MailTo != ""
+	// HTTP server (app, API and /health).
+	ListenAddr string
 }
 
 func getenv(key, def string) string {
@@ -52,17 +50,13 @@ func Load() (*Config, error) {
 	c := &Config{
 		ClientID:           os.Getenv("SPOTIFY_CLIENT_ID"),
 		ClientSecret:       os.Getenv("SPOTIFY_CLIENT_SECRET"),
-		RefreshToken:       os.Getenv("SPOTIFY_REFRESH_TOKEN"),
+		DatabaseURL:        os.Getenv("DATABASE_URL"),
+		RedirectURL:        os.Getenv("SPOTIFY_REDIRECT_URL"),
+		SessionSecret:      os.Getenv("SESSION_SECRET"),
 		Timezone:           getenv("TZ", "Europe/Prague"),
 		DiscoverWeeklyName: getenv("DISCOVER_WEEKLY_NAME", "Discover Weekly"),
-		PlaylistPrefix:     getenv("PLAYLIST_PREFIX", "DW -"),
-		HealthAddr:         getenv("HEALTH_ADDR", ":8080"),
-		SMTPHost:           os.Getenv("SMTP_HOST"),
-		SMTPPort:           getenv("SMTP_PORT", "587"),
-		SMTPUser:           os.Getenv("SMTP_USER"),
-		SMTPPassword:       os.Getenv("SMTP_PASSWORD"),
-		MailFrom:           os.Getenv("MAIL_FROM"),
-		MailTo:             os.Getenv("MAIL_TO"),
+		DiscoverWeeklyID:   getenv("DISCOVER_WEEKLY_ID", ""),
+		ListenAddr:         getenv("LISTEN_ADDR", getenv("HEALTH_ADDR", ":8080")),
 	}
 
 	var missing []string
@@ -72,8 +66,8 @@ func Load() (*Config, error) {
 	if c.ClientSecret == "" {
 		missing = append(missing, "SPOTIFY_CLIENT_SECRET")
 	}
-	if c.RefreshToken == "" {
-		missing = append(missing, "SPOTIFY_REFRESH_TOKEN")
+	if c.DatabaseURL == "" {
+		missing = append(missing, "DATABASE_URL")
 	}
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("missing required env vars: %s", strings.Join(missing, ", "))
@@ -94,11 +88,6 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("CHECK_INTERVAL too small: %s (min 1m)", d)
 	}
 	c.CheckInterval = d
-
-	// MailFrom defaults to the SMTP user when not given explicitly.
-	if c.MailFrom == "" {
-		c.MailFrom = c.SMTPUser
-	}
 
 	return c, nil
 }
