@@ -85,7 +85,15 @@ html, body {
   font-size: 22px; font-weight: 800; letter-spacing: -.4px;
   display: flex; align-items: baseline; gap: 8px;
 }
-.app.scrolled .week-label { padding-top: 12px; box-shadow: 0 6px 16px -12px #000; }
+/* When the big header collapses, this strip becomes the fixed top bar. Size it
+   so the settings FAB (42px) sits with an equal 12px gap on top, bottom and
+   right: 12 + 42 + 12 = 66px of content below the status-bar safe area. */
+.app.scrolled .week-label {
+  align-items: center;
+  min-height: calc(66px + var(--safe-top));
+  padding: var(--safe-top) 18px 0;
+  box-shadow: 0 6px 16px -12px #000;
+}
 .week-liked-count { font-size: 13px; font-weight: 700; color: var(--text-faint); }
 
 /* ---------- Weeks pager ---------- */
@@ -186,7 +194,7 @@ html, body {
 }
 
 /* Center cluster: prev · joystick · next */
-.player-cluster { display: flex; align-items: center; gap: 10px; flex: none; }
+.player-cluster { display: flex; align-items: center; gap: 24px; flex: none; }
 .skip-btn {
   width: 44px; height: 44px; border-radius: 50%; border: 2px solid #3a3a3a;
   background: var(--bg-elev); color: var(--text); cursor: pointer; flex: none;
@@ -197,17 +205,64 @@ html, body {
 
 /* Joystick */
 .joystick-wrap { position: relative; width: 60px; height: 60px; flex: none; }
+/* The four arrows ring the play button and are always visible (faint), so the
+   available directions read at a glance. Drawn as CSS border-triangles so every
+   direction is geometrically identical in size. The selected one scales up AWAY
+   from the button via a per-direction transform origin, keeping its gap constant. */
 .joy-hint {
-  position: absolute; color: var(--text-faint); font-size: 11px;
-  left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0;
-  transition: opacity .2s, color .2s; pointer-events: none;
+  --s: 1; --arrow: var(--text-faint);
+  position: absolute; left: 50%; top: 50%; opacity: .5;
+  width: 0; height: 0; border-style: solid;
+  transition: transform .15s, opacity .2s, filter .2s, border-color .2s;
+  pointer-events: none;
 }
-.joystick-wrap.armed .joy-hint { opacity: 1; }
-.joy-hint.up { transform: translate(-50%, -34px); }
-.joy-hint.down { transform: translate(-50%, 22px); }
-.joy-hint.left { transform: translate(-34px, -50%); }
-.joy-hint.right { transform: translate(22px, -50%); }
-.joystick-wrap.armed .joy-hint.active { color: var(--green-bright); }
+.joy-hint.up {
+  border-width: 0 6px 9px 6px; border-color: transparent transparent var(--arrow) transparent;
+  transform: translate(-50%, -50%) translateY(-40px) scale(var(--s)); transform-origin: center bottom;
+}
+.joy-hint.down {
+  border-width: 9px 6px 0 6px; border-color: var(--arrow) transparent transparent transparent;
+  transform: translate(-50%, -50%) translateY(40px) scale(var(--s)); transform-origin: center top;
+}
+.joy-hint.left {
+  border-width: 6px 9px 6px 0; border-color: transparent var(--arrow) transparent transparent;
+  transform: translate(-50%, -50%) translateX(-40px) scale(var(--s)); transform-origin: right center;
+}
+.joy-hint.right {
+  border-width: 6px 0 6px 9px; border-color: transparent transparent transparent var(--arrow);
+  transform: translate(-50%, -50%) translateX(40px) scale(var(--s)); transform-origin: left center;
+}
+.joystick-wrap.armed .joy-hint { opacity: .9; }
+.joystick-wrap.armed .joy-hint.active { --arrow: var(--green-bright); opacity: 1; }
+
+/* The chosen travel direction: a bold, glowing green pointer that grows outward. */
+.joy-hint.selected {
+  --s: 1.7; --arrow: var(--green-bright); opacity: 1;
+  filter: drop-shadow(0 0 4px var(--green)) drop-shadow(0 0 7px var(--green));
+}
+/* Directions that don't apply to the current mode are hidden. */
+.joy-hint.disabled { opacity: 0 !important; }
+
+/* The button glows toward the selected direction. */
+.joystick-wrap.dir-up    .joystick { box-shadow: 0 -13px 26px -6px var(--green), 0 6px 18px -6px var(--green); }
+.joystick-wrap.dir-down  .joystick { box-shadow: 0 15px 26px -6px var(--green); }
+.joystick-wrap.dir-left  .joystick { box-shadow: -13px 0 26px -6px var(--green), 0 6px 18px -6px var(--green); }
+.joystick-wrap.dir-right .joystick { box-shadow: 13px 0 26px -6px var(--green), 0 6px 18px -6px var(--green); }
+/* repeat-one ignores direction entirely — ring the knob to signal "looping". */
+.joystick-wrap.no-direction .joystick { box-shadow: 0 0 0 3px var(--green), 0 6px 18px -6px var(--green); }
+
+/* While we ask Spotify which way the queue actually flows, spin a ring around
+   the button and dim the (yet-unconfirmed) pointer. */
+.joystick-wrap.resolving::after {
+  content: ""; position: absolute; inset: -6px; border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, .12);
+  border-top-color: var(--green-bright);
+  animation: joy-spin .7s linear infinite; pointer-events: none;
+}
+.joystick-wrap.resolving .joy-hint.selected {
+  color: var(--text-faint); opacity: .3; text-shadow: none; font-size: 15px;
+}
+@keyframes joy-spin { to { transform: rotate(360deg); } }
 
 .joystick {
   position: absolute; left: 0; top: 0; width: 60px; height: 60px;

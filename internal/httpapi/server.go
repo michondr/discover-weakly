@@ -70,6 +70,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/player/devices", s.withUser(s.handleDevices))
 	mux.HandleFunc("PUT /api/player/play", s.withUser(s.handlePlay))
 	mux.HandleFunc("PUT /api/player/pause", s.withUser(s.handlePause))
+	mux.HandleFunc("GET /api/player/queue", s.withUser(s.handleQueue))
+	mux.HandleFunc("POST /api/player/next", s.withUser(s.handleNext))
+	mux.HandleFunc("POST /api/player/previous", s.withUser(s.handlePrevious))
 	mux.HandleFunc("PUT /api/player/repeat", s.withUser(s.handleRepeat))
 
 	mux.HandleFunc("GET /api/liked", s.withUser(s.handleLiked))
@@ -282,8 +285,8 @@ func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request, u store.User
 	if !readJSON(w, r, &pr) {
 		return
 	}
-	if len(pr.URIs) > 100 {
-		pr.URIs = pr.URIs[:100]
+	if len(pr.URIs) > 120 {
+		pr.URIs = pr.URIs[:120]
 	}
 	if err := s.app.Client(u.RefreshToken).Play(r.Context(), pr); err != nil {
 		s.spotifyError(w, "play", err)
@@ -301,6 +304,43 @@ func (s *Server) handlePause(w http.ResponseWriter, r *http.Request, u store.Use
 	}
 	if err := s.app.Client(u.RefreshToken).Pause(r.Context(), body.DeviceID); err != nil {
 		s.spotifyError(w, "pause", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request, u store.User) {
+	q, err := s.app.Client(u.RefreshToken).Queue(r.Context())
+	if err != nil {
+		s.spotifyError(w, "queue", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, q)
+}
+
+func (s *Server) handleNext(w http.ResponseWriter, r *http.Request, u store.User) {
+	var body struct {
+		DeviceID string `json:"device_id"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if err := s.app.Client(u.RefreshToken).Next(r.Context(), body.DeviceID); err != nil {
+		s.spotifyError(w, "next", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handlePrevious(w http.ResponseWriter, r *http.Request, u store.User) {
+	var body struct {
+		DeviceID string `json:"device_id"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if err := s.app.Client(u.RefreshToken).Previous(r.Context(), body.DeviceID); err != nil {
+		s.spotifyError(w, "previous", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

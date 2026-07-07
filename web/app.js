@@ -5,9 +5,12 @@
 //
 // Grid model: weeks are columns (oldest on the left, newest on the right);
 // songs are rows within a week. The joystick sets a travel direction over that
-// grid; the loop mode decides what happens at the edges. Playback is driven on
-// a real Spotify Connect device: we play one track, poll playback state, and
-// when a track nears its end we advance to the next grid cell and play it.
+// grid; the loop mode decides what happens at the edges. When you pick a
+// direction we flatten the whole run (up to QUEUE_LIMIT songs) and load it onto
+// the Spotify Connect device in one call, so the device's own prev/next walk
+// the run natively. Loop modes lean on the device's repeat setting; through-time
+// plays through and re-queues the next batch as it nears the tail. Snake stays
+// interactive and is still driven one cell at a time.
 // ------------------------------------------------------------------
 
 const $ = (sel) => document.querySelector(sel);
@@ -39,11 +42,20 @@ async function handle(res, opts) {
 }
 
 // ---------- Loop modes ----------
+// Repeat icons drawn in-app (Spotify-style loop arrows) so they pick up the
+// app's green accent rather than the platform emoji glyphs.
+const REPEAT_WEEK_SVG = '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="var(--green-bright)" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>';
+const REPEAT_ONE_SVG  = '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="var(--green-bright)" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/><text x="12" y="15.5" font-size="9" font-weight="800" text-anchor="middle" fill="var(--green-bright)">1</text></svg>';
+// Through-time: an infinity loop in the app green.
+const THROUGH_TIME_SVG = '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="var(--green-bright)" d="M18.6 6.62c-1.44 0-2.8.56-3.77 1.53L12 10.66 10.48 12h.01L7.8 14.39c-.64.64-1.49.99-2.4.99-1.87 0-3.39-1.51-3.39-3.38S3.53 8.62 5.4 8.62c.91 0 1.76.35 2.44 1.03l1.13 1 1.51-1.34L9.22 8.2C8.2 7.18 6.84 6.62 5.4 6.62 2.42 6.62 0 9.04 0 12s2.42 5.38 5.4 5.38c1.44 0 2.8-.56 3.77-1.53l2.83-2.5.01.01L14.2 9.61c.64-.64 1.49-.99 2.4-.99 1.87 0 3.39 1.51 3.39 3.38s-1.52 3.38-3.39 3.38c-.9 0-1.76-.35-2.44-1.03l-1.14-1.01-1.51 1.34 1.27 1.12c1.02 1.01 2.37 1.57 3.82 1.57 2.98 0 5.4-2.42 5.4-5.38s-2.42-5.37-5.4-5.37z"/></svg>';
+// Snake: a segmented body zig-zagging across the grid.
+const SNAKE_SVG = '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="none" stroke="var(--green-bright)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M4 6h9a3 3 0 0 1 0 6H8a3 3 0 0 0 0 6h12"/><circle cx="20" cy="18" r="1.4" fill="var(--green-bright)"/></svg>';
+
 const MODES = [
-  { id: "repeat-one",   icon: "🔂", title: "Repeat song",     sub: "Loop the current song." },
-  { id: "repeat-week",  icon: "🔁", title: "Repeat week",     sub: "Loop this week's playlist." },
-  { id: "through-time", icon: "♾️", title: "Through time",    sub: "Flow across weeks, into the past or future." },
-  { id: "snake",        icon: "🐍", title: "Snake",           sub: "Wander the grid. +1 per song." },
+  { id: "repeat-one",   icon: REPEAT_ONE_SVG,   title: "Repeat song",     sub: "Loop the current song." },
+  { id: "repeat-week",  icon: REPEAT_WEEK_SVG,  title: "Repeat week",     sub: "Loop this week's playlist." },
+  { id: "through-time", icon: THROUGH_TIME_SVG, title: "Through time",    sub: "Flow across weeks, into the past or future." },
+  { id: "snake",        icon: SNAKE_SVG,        title: "Snake",           sub: "Wander the grid. +1 per song." },
 ];
 
 const PLAY_SVG  = '<svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>';
@@ -58,7 +70,7 @@ const state = {
   cursor: null,         // {w, s} currently-playing (or selected) cell
   direction: "down",    // up | down | left | right — travel vector
   timeDir: +1,          // through-time: +1 future (right), -1 past (left)
-  mode: "through-time",
+  mode: "repeat-week",
   playing: false,
   deviceId: null,
   advancedForUri: null, // guards against double-advancing one track
@@ -66,7 +78,15 @@ const state = {
   snake: { trail: [], score: 0, dir: "down" },
   poller: null,
   liked: {},            // uri -> bool: tracks in the user's Spotify library
+  queue: null,          // [{w,s}] cursors currently loaded onto the device (batch playback)
+  queueDir: "down",     // the travel direction the loaded queue was built with
+  requeuedForUri: null, // guards against double re-queuing near the tail
 };
+
+// Batch playback loads a whole run of songs onto the Spotify device in one
+// call, so the device's own prev/next walk the list natively. The travel list
+// is built up front from the mode + direction, capped at this many songs.
+const QUEUE_LIMIT = 120;
 
 // ==================================================================
 // Boot
@@ -193,10 +213,19 @@ function songCard(track, wi, si) {
 }
 
 function onSelectSong(wi, si) {
+  // If a pop-up (device / loop list) is open, treat this tap as "dismiss" only —
+  // don't also start playing the song underneath it.
+  const deviceOpen = !$("#device-list").classList.contains("hidden");
+  const loopOpen = !$("#loop-list").classList.contains("hidden");
+  if (deviceOpen || loopOpen) { closeDeviceList(); closeLoopList(); return; }
+
   if (state.mode === "snake") { steerSnakeTo(wi, si); return; }
-  // A click plays the song straight away, continuing down the week from here.
-  state.direction = "down";
-  playCursor({ w: wi, s: si });
+  // A click plays from here, loading the run onto the device so prev/next work.
+  // repeat-one keeps its no-direction meaning; the others default to flowing down.
+  if (validDirs(state.mode).includes("down")) state.direction = "down";
+  state.cursor = { w: wi, s: si };
+  updateDirectionUI();
+  playTravel(state.cursor);
 }
 
 // ==================================================================
@@ -316,44 +345,131 @@ function handlePlayError(e) {
 }
 
 // startPlaybackFrom decides where to begin when the user hits play/joystick.
+// If a song is already playing we keep it going and just rebuild what comes
+// after it (retravel); otherwise we start a fresh run from the cursor.
 function startPlaybackFrom(direction) {
   state.direction = direction;
   if (direction === "left") state.timeDir = -1;
   if (direction === "right") state.timeDir = +1;
   let c = state.cursor;
   if (!c) c = { w: state.viewedWeek, s: 0 }; // nothing selected → viewed week, top
-  playCursor(c);
+  updateDirectionUI();
+  if (state.playing && state.cursor) retravel();
+  else playTravel(c);
 }
 
-// skipTrack jumps to the previous/next song within the current week (wrapping
-// around) and plays it — the side buttons flanking the joystick.
+// stepMode is the per-mode single-cell step, used to find the song that should
+// follow the current one when rebuilding the queue.
+function stepMode(c, mode, dir) {
+  if (mode === "repeat-week") return stepRepeatWeek(c, dir);
+  return stepThroughTime(c, dir);
+}
+
+// playTravel builds the ordered run for the current mode+direction and hands
+// the whole batch of track URIs to Spotify in one call. The device then owns
+// prev/next across the run. repeat-one/repeat-week set a device repeat mode so
+// they loop forever; through-time plays through and is re-queued near its tail.
+async function playTravel(start) {
+  const list = buildTravelList(start, state.mode, state.direction);
+  if (!list.length) return;
+  const uris = list.map((c) => trackAt(c) && trackAt(c).uri).filter(Boolean);
+  if (!uris.length) return;
+  state.queue = list;
+  state.queueDir = dirBetween(list[0], list[1]) || state.direction;
+  state.requeuedForUri = null;
+  setCursor(list[0], false);
+  updateDirectionUI();
+  try {
+    await api.send("/api/player/play", "PUT", { device_id: state.deviceId || "", uris });
+    state.playing = true;
+    setPlayIcon(true);
+    highlightPlaying(list[0]);
+    setResolving(true); // spin until Spotify confirms the queue direction
+    setTimeout(refreshQueueDir, 1200);
+  } catch (e) {
+    handlePlayError(e);
+  }
+}
+
+// retravel rebuilds the queue while a song is playing WITHOUT restarting it:
+// the currently-playing track stays first (resumed at its live position) and
+// the new run — in the current mode/direction — is queued behind it, starting
+// from the next song. Used when the user changes direction or repeat mode mid-play.
+async function retravel() {
+  let cur = state.cursor;
+  if (!cur) return;
+
+  // Pull the live progress so the current song continues from where it is.
+  let progress = 0;
+  try {
+    const st = (await api.get("/api/player", { silent: true })).state;
+    if (st && st.item && st.item.uri) {
+      const found = findCellByUri(st.item.uri);
+      if (found) cur = found; // stay anchored to what's actually playing
+      progress = st.progress_ms || 0;
+    }
+  } catch (e) { /* fall back to progress 0 */ }
+
+  let list;
+  if (state.mode === "repeat-one") {
+    list = [cur];
+  } else {
+    const nextStart = stepMode(cur, state.mode, state.direction);
+    list = [cur, ...buildTravelList(nextStart, state.mode, state.direction)];
+  }
+  list = list.slice(0, QUEUE_LIMIT);
+  const uris = list.map((c) => trackUri(c)).filter(Boolean);
+  if (!uris.length) return;
+
+  state.queue = list;
+  state.queueDir = dirBetween(list[0], list[1]) || state.direction;
+  state.requeuedForUri = null;
+  setCursor(list[0], false);
+  updateDirectionUI();
+  try {
+    await api.send("/api/player/play", "PUT", {
+      device_id: state.deviceId || "", uris, position_ms: progress,
+    });
+    state.playing = true;
+    setPlayIcon(true);
+    highlightPlaying(list[0]);
+    setResolving(true); // spin until Spotify confirms the queue direction
+    setTimeout(refreshQueueDir, 1200);
+  } catch (e) {
+    handlePlayError(e);
+  }
+}
+
+// skipTrack uses the device's native prev/next so it walks the queued run we
+// loaded — the side buttons flanking the joystick mirror the hardware buttons.
 async function skipTrack(dir) {
-  let c = state.cursor;
-  if (!c) c = { w: state.viewedWeek, s: 0 };
-  const week = state.weeks[c.w];
-  if (!week || !week.tracks.length) return;
-  const len = week.tracks.length;
-  const s = (c.s + (dir === "next" ? 1 : -1) + len) % len;
-  state.direction = dir === "next" ? "down" : "up";
-  await playCursor({ w: c.w, s });
+  const path = dir === "next" ? "/api/player/next" : "/api/player/previous";
+  try {
+    await api.send(path, "POST", { device_id: state.deviceId || "" });
+    setResolving(true); // the current song changed — re-check the queue direction
+    setTimeout(refreshQueueDir, 700);
+  } catch (e) {
+    handlePlayError(e);
+  }
 }
 
-// advance moves the cursor one cell per the mode and plays it. Called when the
-// current track nears its end.
+// advance runs when the current track nears its end. Snake is still driven one
+// cell at a time here. The batch modes (repeat-one / repeat-week) loop on the
+// device via its repeat mode, so they need nothing. Through-time plays through
+// the loaded run and, on reaching its final song, re-queues the next batch so
+// it flows on forever.
 function advance() {
   if (!state.cursor) return;
   if (state.mode === "snake") { snakeAdvance(); return; }
+  if (state.mode !== "through-time") return; // repeat modes loop device-side
 
-  let next = null;
-  if (state.mode === "repeat-one") {
-    next = state.cursor;
-  } else if (state.mode === "repeat-week") {
-    next = stepRepeatWeek(state.cursor, state.direction);
-  } else { // through-time
-    next = stepThroughTime(state.cursor, state.direction);
-  }
-  if (next) playCursor(next);
-  else stopPlayback();
+  const q = state.queue;
+  if (!q || !q.length) return;
+  const last = q[q.length - 1];
+  // Only re-queue once we're actually finishing the final queued song.
+  if (state.cursor.w !== last.w || state.cursor.s !== last.s) return;
+  const nextStart = stepThroughTime(last, state.direction);
+  if (nextStart) playTravel(nextStart);
 }
 
 function inBounds(c) {
@@ -394,6 +510,38 @@ function stepThroughTime(c, dir) {
   if (nw >= state.weeks.length) nw = 0;
   if (nw < 0) nw = state.weeks.length - 1;
   return { w: nw, s: goUp ? lastSong(nw) : 0 };
+}
+
+// validDirs returns the joystick directions that mean something in a mode.
+// repeat-one ignores direction entirely; repeat-week only flows up/down within
+// the one week; through-time and snake use all four.
+function validDirs(mode) {
+  if (mode === "repeat-one") return [];
+  if (mode === "repeat-week") return ["up", "down"];
+  return ["up", "down", "left", "right"];
+}
+
+// buildTravelList flattens the grid walk for the current mode+direction into an
+// ordered list of cursors, capped at QUEUE_LIMIT. This is exactly the sequence
+// the near-end auto-advance used to produce one cell at a time — precomputed so
+// we can hand the whole run to the device at once.
+function buildTravelList(start, mode, dir) {
+  if (!start) return [];
+  if (mode === "repeat-one") return [start];
+
+  const list = [start];
+  const seen = new Set([start.w + "," + start.s]);
+  let c = start;
+  while (list.length < QUEUE_LIMIT) {
+    const next = mode === "repeat-week" ? stepRepeatWeek(c, dir) : stepThroughTime(c, dir);
+    if (!next) break;
+    const key = next.w + "," + next.s;
+    if (seen.has(key)) break; // wrapped back around — the archive is exhausted
+    seen.add(key);
+    list.push(next);
+    c = next;
+  }
+  return list;
 }
 
 async function togglePlayPause() {
@@ -529,10 +677,10 @@ async function pollOnce() {
   state.playing = st.is_playing;
   setPlayIcon(st.is_playing);
 
-  // Near-end detection → advance one cell in the current mode/direction. The
-  // guard is re-armed once the guarded track is playing with time to spare
-  // again (a fresh play of the same uri, e.g. repeat-one), so a poll that
-  // still sees the old track finishing can't double-advance.
+  // Near-end detection → let advance() re-queue the next batch when a
+  // through-time run reaches its final song (device repeat handles the loop
+  // modes). The guard is re-armed once a track is playing with time to spare
+  // again, so a poll that still sees the old track finishing can't double-fire.
   if (st.is_playing && st.item && st.item.duration_ms) {
     const remaining = st.item.duration_ms - st.progress_ms;
     if (remaining >= 2600 && state.advancedForUri === st.item.uri) {
@@ -548,13 +696,19 @@ async function pollOnce() {
   if (st.item && st.item.uri && state.advancedForUri !== st.item.uri &&
       (!state.cursor || trackUri(state.cursor) !== st.item.uri)) {
     const found = findCellByUri(st.item.uri);
-    if (found) { state.cursor = found; highlightPlaying(found); }
+    if (found) { state.cursor = found; highlightPlaying(found); refreshQueueDir(); }
   }
   if (wasPlaying && !st.is_playing) { /* paused elsewhere */ }
 }
 
 function trackUri(c) { const t = trackAt(c); return t ? t.uri : null; }
 function findCellByUri(uri) {
+  // Prefer the loaded queue so native prev/next lands on the right cell even
+  // when a song repeats across weeks.
+  if (state.queue) {
+    const q = state.queue.find((c) => trackUri(c) === uri);
+    if (q) return q;
+  }
   for (let w = 0; w < state.weeks.length; w++) {
     const idx = state.weeks[w].tracks.findIndex((t) => t.uri === uri);
     if (idx >= 0) return { w, s: idx };
@@ -638,7 +792,7 @@ function buildLoopList() {
     text.innerHTML = `<div class="loop-title">${m.title}</div><div class="loop-sub">${m.sub}</div>`;
     const ic = document.createElement("div");
     ic.className = "loop-ic";
-    ic.textContent = m.icon;
+    ic.innerHTML = m.icon;
     item.append(text, ic); // description left, icon right
     item.addEventListener("click", () => { applyMode(m.id); closeLoopList(); });
     list.appendChild(item);
@@ -649,7 +803,7 @@ function applyMode(id) {
   const prev = state.mode;
   state.mode = id;
   const m = MODES.find((x) => x.id === id);
-  $("#loop-btn").textContent = m.icon;
+  $("#loop-btn").innerHTML = m.icon;
   document.querySelectorAll(".loop-item").forEach((el) =>
     el.classList.toggle("selected", el.dataset.id === id));
 
@@ -659,6 +813,11 @@ function applyMode(id) {
 
   if (id === "snake" && prev !== "snake") enterSnake();
   if (id !== "snake" && prev === "snake") exitSnake();
+  updateDirectionUI();
+
+  // If a song is already playing, rebuild the upcoming queue for the new mode
+  // without restarting the current track.
+  if (id !== "snake" && prev !== "snake" && state.playing && state.cursor) retravel();
 }
 
 function closeLoopList() { $("#loop-list").classList.add("hidden"); }
@@ -673,6 +832,7 @@ function toggleLoopList() {
 function wireControls() {
   setPlayIcon(false);
   wireJoystick();
+  updateDirectionUI();
 
   $("#prev-btn").addEventListener("click", () => skipTrack("prev"));
   $("#next-btn").addEventListener("click", () => skipTrack("next"));
@@ -757,6 +917,11 @@ function wireJoystick() {
     btn.style.transform = "";
     clearHints();
     const dir = dirOf(dx, dy, R);
+    if (dir && state.mode !== "snake" && !validDirs(state.mode).includes(dir)) {
+      // Direction doesn't apply to this mode (e.g. left/right in repeat-week).
+      wrap.classList.remove("armed");
+      return;
+    }
     if (dir) {
       wrap.classList.remove("armed");
       if (state.mode === "snake") { state.snake.dir = dir; state.direction = dir; if (!state.playing) snakeAdvance(); }
@@ -781,9 +946,75 @@ function dirOf(dx, dy, R) {
 }
 function highlightHint(dir) {
   clearHints();
-  if (dir) { const el = document.querySelector(`.joy-hint.${dir}`); if (el) el.classList.add("active"); }
+  if (dir && validDirs(state.mode).includes(dir)) {
+    const el = document.querySelector(`.joy-hint.${dir}`);
+    if (el) el.classList.add("active");
+  }
 }
 function clearHints() { document.querySelectorAll(".joy-hint.active").forEach((el) => el.classList.remove("active")); }
+
+// updateDirectionUI dims the directions that don't apply to the current mode
+// and keeps the active one lit so the chosen travel vector is always visible.
+// dirBetween reports which grid direction steps from cell `a` to cell `b`, by
+// trying each of the mode's directions and seeing which step lands on `b`.
+function dirBetween(a, b) {
+  if (!a || !b) return null;
+  const saved = state.timeDir; // stepThroughTime mutates timeDir; restore after
+  let found = null;
+  for (const dir of validDirs(state.mode)) {
+    const s = stepMode(a, state.mode, dir);
+    if (s && s.w === b.w && s.s === b.s) { found = dir; break; }
+  }
+  state.timeDir = saved;
+  return found;
+}
+
+// setResolving spins a ring around the play button while we work out which way
+// the queue flows, so the direction never shows a stale/guessed arrow as final.
+function setResolving(on) {
+  const wrap = $(".joystick-wrap");
+  if (wrap) wrap.classList.toggle("resolving", !!on);
+}
+
+// refreshQueueDir asks Spotify for the LIVE queue, maps the currently-playing
+// song and the first upcoming song onto the grid, and lights the arrow that
+// points from one to the other. This is the source of truth for the direction.
+async function refreshQueueDir() {
+  if (validDirs(state.mode).length === 0) { setResolving(false); updateDirectionUI(); return; } // repeat-one
+  setResolving(true);
+  try {
+    const q = await api.get("/api/player/queue", { silent: true });
+    const curUri = q.currently_playing && q.currently_playing.uri;
+    const nextUri = q.queue && q.queue[0] && q.queue[0].uri;
+    const cur = curUri && findCellByUri(curUri);
+    const next = nextUri && findCellByUri(nextUri);
+    const dir = dirBetween(cur, next);
+    if (dir) state.queueDir = dir;
+  } catch (e) { /* keep last known direction */ }
+  finally { setResolving(false); updateDirectionUI(); }
+}
+
+function updateDirectionUI() {
+  const valid = validDirs(state.mode);
+  // Reflect the direction of the live queue (queueDir), or the pending one
+  // before anything is queued.
+  const shown = state.queue ? state.queueDir : state.direction;
+  document.querySelectorAll(".joy-hint").forEach((el) => {
+    const dir = ["up", "down", "left", "right"].find((d) => el.classList.contains(d));
+    const ok = valid.includes(dir);
+    el.classList.toggle("disabled", !ok);
+    el.classList.toggle("selected", ok && dir === shown);
+  });
+  // repeat-one has no direction — mark the whole wrap so we can badge the loop.
+  const wrap = $(".joystick-wrap");
+  if (wrap) {
+    wrap.classList.toggle("no-direction", valid.length === 0);
+    // Glow the button toward the active direction.
+    const active = valid.includes(shown) ? shown : null;
+    ["up", "down", "left", "right"].forEach((d) =>
+      wrap.classList.toggle("dir-" + d, active === d));
+  }
+}
 
 // ==================================================================
 // Settings actions

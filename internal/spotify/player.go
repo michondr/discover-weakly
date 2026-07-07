@@ -92,6 +92,39 @@ func (c *Client) Pause(ctx context.Context, deviceID string) error {
 	return c.doJSON(ctx, http.MethodPut, path, nil, nil)
 }
 
+// QueueInfo is the user's live playback queue: what's playing plus what's next.
+type QueueInfo struct {
+	CurrentlyPlaying *PlaybackItem  `json:"currently_playing"`
+	Queue            []PlaybackItem `json:"queue"`
+}
+
+// Queue returns the currently-playing track and the upcoming queue.
+func (c *Client) Queue(ctx context.Context) (*QueueInfo, error) {
+	var q QueueInfo
+	if err := c.doJSON(ctx, http.MethodGet, "/v1/me/player/queue", nil, &q); err != nil {
+		return nil, err
+	}
+	return &q, nil
+}
+
+// Next skips to the next track in the current playback queue/context.
+func (c *Client) Next(ctx context.Context, deviceID string) error {
+	path := "/v1/me/player/next"
+	if deviceID != "" {
+		path += "?device_id=" + url.QueryEscape(deviceID)
+	}
+	return c.doJSON(ctx, http.MethodPost, path, nil, nil)
+}
+
+// Previous skips to the previous track in the current playback queue/context.
+func (c *Client) Previous(ctx context.Context, deviceID string) error {
+	path := "/v1/me/player/previous"
+	if deviceID != "" {
+		path += "?device_id=" + url.QueryEscape(deviceID)
+	}
+	return c.doJSON(ctx, http.MethodPost, path, nil, nil)
+}
+
 // SetRepeat sets the repeat mode: "track", "context" or "off".
 func (c *Client) SetRepeat(ctx context.Context, state, deviceID string) error {
 	q := url.Values{}
